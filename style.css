@@ -1,0 +1,365 @@
+/* ── Reset & base ─────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:        #0f0f13;
+  --surface:   #18181f;
+  --surface2:  #22222c;
+  --border:    #2e2e3a;
+  --accent:    #7c6fff;
+  --accent2:   #c084fc;
+  --text:      #e8e8f0;
+  --text-dim:  #6b6b80;
+  --bar-line:  #3a3a4a;
+  --staff-line:#2a2a38;
+  --drop-glow: rgba(124, 111, 255, 0.35);
+
+  --bar-h: 120px;
+  --staff-lines: 5;
+  --radius: 10px;
+  --font: 'Inter', system-ui, sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+}
+
+/* ── Header ───────────────────────────────────────── */
+header {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  padding: 1rem 2rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.logo {
+  font-size: 1.4rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  flex-shrink: 0;
+}
+
+/* Tempo */
+.tempo-control {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.tempo-control label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
+#tempo-display {
+  font-size: 1.1rem;
+  font-weight: 700;
+  min-width: 2.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.tempo-btn {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 1rem;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.15s;
+  line-height: 1;
+}
+.tempo-btn:hover { background: var(--border); }
+
+#tempo {
+  -webkit-appearance: none;
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface2);
+  outline: none;
+  cursor: pointer;
+}
+#tempo::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+#tempo::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+/* Transport */
+.transport { display: flex; gap: 0.5rem; }
+
+.transport-btn {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.15s, border-color 0.15s;
+}
+.transport-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+#play-btn.playing {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ── Main layout ─────────────────────────────────── */
+main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  padding: 2rem;
+}
+
+/* ── Staff / Bars ────────────────────────────────── */
+.staff-section { flex-shrink: 0; }
+
+.staff-container {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0;
+  border: 1px solid var(--bar-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+/* Individual bar */
+.bar {
+  position: relative;
+  height: var(--bar-h);
+  border-right: 2px solid var(--bar-line);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  transition: background 0.15s;
+}
+.bar:last-child { border-right: none; }
+
+/* Staff lines drawn via pseudo-element */
+.bar-staff {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.staff-line {
+  position: absolute;
+  left: 0; right: 0;
+  height: 1px;
+  background: var(--staff-line);
+}
+
+/* Bar number label */
+.bar-number {
+  position: absolute;
+  top: 5px;
+  left: 8px;
+  font-size: 0.6rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  letter-spacing: 0.06em;
+  z-index: 2;
+}
+
+/* Drop zone */
+.bar-drop-zone {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 20px 8px 6px;
+  z-index: 1;
+}
+
+.bar.drag-over {
+  background: rgba(124, 111, 255, 0.08);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Chord chip placed in a bar */
+.chord-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: grab;
+  user-select: none;
+  transition: transform 0.1s, opacity 0.1s;
+  position: relative;
+}
+.chord-chip:active { cursor: grabbing; }
+.chord-chip .remove-chord {
+  font-size: 0.65rem;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.15s;
+  margin-left: 2px;
+  line-height: 1;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+.chord-chip:hover .remove-chord { opacity: 1; }
+.chord-chip .remove-chord:hover { background: rgba(0,0,0,0.3); }
+
+/* Beat beat-slot dividers inside a bar */
+.beat-divider {
+  position: absolute;
+  top: 16px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--border);
+  opacity: 0.5;
+}
+
+/* ── Chord Palette ───────────────────────────────── */
+.chord-palette {
+  flex: 1;
+}
+
+.palette-header {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.palette-header h2 {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.palette-filters {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.filter-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 0.7rem;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 20px;
+  cursor: pointer;
+  transition: all 0.15s;
+  letter-spacing: 0.04em;
+}
+.filter-btn:hover { color: var(--text); border-color: var(--text-dim); }
+.filter-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* Chord grid */
+.chord-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Palette chord pill */
+.palette-chord {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: grab;
+  user-select: none;
+  border: 1px solid transparent;
+  transition: transform 0.12s, box-shadow 0.12s, opacity 0.12s;
+  letter-spacing: 0.02em;
+}
+.palette-chord:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+}
+.palette-chord:active {
+  cursor: grabbing;
+  opacity: 0.7;
+  transform: scale(0.96);
+}
+
+/* ── Drag ghost ──────────────────────────────────── */
+.drag-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.9;
+  transform: rotate(-3deg) scale(1.05);
+  transition: transform 0.1s;
+}
+
+/* ── Colour themes per chord type ───────────────── */
+.color-major      { background: #1e3a5f; color: #90c4ff; border-color: #2d5287; }
+.color-minor      { background: #2a1f4a; color: #b09aff; border-color: #3d2e6e; }
+.color-dominant   { background: #3a2010; color: #ffaa60; border-color: #6a3b1c; }
+.color-diminished { background: #1e1020; color: #d97bff; border-color: #3a1a52; }
+.color-augmented  { background: #0e2d24; color: #5fffc0; border-color: #1a5040; }
+.color-suspended  { background: #1e2a10; color: #a8ff60; border-color: #3a5020; }
+.color-power      { background: #2d1a10; color: #ff7050; border-color: #5a3020; }
+
+/* ── Scrollbar ───────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* ── Responsive ─────────────────────────────────── */
+@media (max-width: 700px) {
+  .staff-container { grid-template-columns: repeat(2, 1fr); }
+  main { padding: 1rem; }
+  header { flex-wrap: wrap; gap: 0.75rem; }
+  #tempo { width: 80px; }
+}

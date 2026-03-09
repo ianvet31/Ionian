@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ionian — Music Builder</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header>
+    <div class="logo">Ionian</div>
+    <div class="tempo-control">
+      <label for="tempo">BPM</label>
+      <button class="tempo-btn" id="tempo-down">−</button>
+      <span id="tempo-display">120</span>
+      <button class="tempo-btn" id="tempo-up">+</button>
+      <input type="range" id="tempo" min="40" max="240" value="120" />
+    </div>
+    <div class="transport">
+      <button class="transport-btn" id="play-btn" title="Play">▶</button>
+      <button class="transport-btn" id="stop-btn" title="Stop">■</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="staff-section">
+      <div class="staff-container" id="staff">
+        <!-- Four bars rendered by JS -->
+      </div>
+    </section>
+
+    <section class="chord-palette">
+      <div class="palette-header">
+        <h2>Chords</h2>
+        <div class="palette-filters">
+          <button class="filter-btn active" data-filter="all">All</button>
+          <button class="filter-btn" data-filter="major">Major</button>
+          <button class="filter-btn" data-filter="minor">Minor</button>
+          <button class="filter-btn" data-filter="dominant">Dom 7</button>
+          <button class="filter-btn" data-filter="diminished">Dim</button>
+          <button class="filter-btn" data-filter="augmented">Aug</button>
+          <button class="filter-btn" data-filter="suspended">Sus</button>
+          <button class="filter-btn" data-filter="power">Power</button>
+        </div>
+      </div>
+      <div class="chord-grid" id="chord-grid">
+        <!-- Chords rendered by JS -->
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
