@@ -151,6 +151,24 @@ main {
 /* ── Staff / Bars ────────────────────────────────── */
 .staff-section { flex-shrink: 0; }
 
+/* Wrapper holds the grid + the absolutely-positioned playhead */
+.staff-wrapper {
+  position: relative;
+}
+
+/* Playhead — vertical line that sweeps left→right while playing */
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 20;
+  display: none;
+  box-shadow: 0 0 8px var(--accent), 0 0 22px rgba(124,111,255,0.45);
+}
+
 .staff-container {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -198,17 +216,97 @@ main {
   z-index: 2;
 }
 
-/* Drop zone */
+/* Drop zone — transparent full-bar drag target */
 .bar-drop-zone {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 4px;
-  padding: 20px 8px 6px;
   z-index: 1;
+}
+
+/* Note dots rendered on the staff */
+.note-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Note dot — CSS custom property --dot-c carries the color so hollow/filled share it */
+.note-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--dot-c, rgba(255,255,255,0.75));
+  background: transparent;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+}
+
+/* Color per chord type sets --dot-c */
+.note-dot.color-major      { --dot-c: #90c4ff; }
+.note-dot.color-minor      { --dot-c: #b09aff; }
+.note-dot.color-dominant   { --dot-c: #ffaa60; }
+.note-dot.color-diminished { --dot-c: #d97bff; }
+.note-dot.color-augmented  { --dot-c: #5fffc0; }
+.note-dot.color-suspended  { --dot-c: #a8ff60; }
+.note-dot.color-power      { --dot-c: #ff7050; }
+
+/* Quarter + eighth: filled notehead */
+.note-dot.dur-quarter,
+.note-dot.dur-eighth { background: var(--dot-c, rgba(255,255,255,0.75)); }
+
+/* Eighth: slightly smaller */
+.note-dot.dur-eighth { width: 7px; height: 7px; }
+
+/* Whole: slightly wider oval (real notation is horizontal oval) */
+.note-dot.dur-whole { width: 14px; height: 10px; }
+
+/* Chord slot background — shows time extent of each chord in the bar */
+.chord-slot {
+  position: absolute;
+  top: 16px;
+  bottom: 22px;
+  pointer-events: none;
+  border-right: 1px solid rgba(255,255,255,0.06);
+}
+.chord-slot.color-major      { background: rgba(144,196,255,0.07); }
+.chord-slot.color-minor      { background: rgba(176,154,255,0.07); }
+.chord-slot.color-dominant   { background: rgba(255,170, 96,0.07); }
+.chord-slot.color-diminished { background: rgba(217,123,255,0.07); }
+.chord-slot.color-augmented  { background: rgba( 95,255,192,0.07); }
+.chord-slot.color-suspended  { background: rgba(168,255, 96,0.07); }
+.chord-slot.color-power      { background: rgba(255,112, 80,0.07); }
+
+.note-ledger {
+  position: absolute;
+  height: 1px;
+  width: 16px;
+  transform: translate(-50%, -50%);
+  background: var(--staff-line);
+}
+
+.note-accidental {
+  position: absolute;
+  left: -9px;
+  top: -3px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--dot-c, rgba(255,255,255,0.75));
+  opacity: 0.9;
+}
+
+/* Bottom chip row */
+.bar-chip-row {
+  position: absolute;
+  bottom: 3px;
+  left: 4px;
+  right: 4px;
+  display: flex;
+  gap: 3px;
+  z-index: 5;
+  flex-wrap: nowrap;
+  overflow: hidden;
 }
 
 .bar.drag-over {
@@ -216,33 +314,65 @@ main {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
+.bar.bar-active {
+  background: rgba(124, 111, 255, 0.07);
+}
+
 /* Chord chip placed in a bar */
 .chord-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 5px;
-  font-size: 0.75rem;
+  gap: 2px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 0.68rem;
   font-weight: 600;
   cursor: grab;
   user-select: none;
-  transition: transform 0.1s, opacity 0.1s;
-  position: relative;
+  white-space: nowrap;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 .chord-chip:active { cursor: grabbing; }
+
+.chip-name {
+  font-size: 0.7rem;
+  font-weight: 700;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Small control buttons on each chip (duration, inversion) */
+.chip-ctrl {
+  background: rgba(0,0,0,0.28);
+  border: none;
+  color: inherit;
+  font-size: 0.58rem;
+  font-weight: 600;
+  padding: 1px 3px;
+  border-radius: 2px;
+  cursor: pointer;
+  line-height: 1.3;
+  flex-shrink: 0;
+  transition: background 0.1s;
+}
+.chip-ctrl:hover { background: rgba(0,0,0,0.5); }
+
 .chord-chip .remove-chord {
-  font-size: 0.65rem;
+  font-size: 0.6rem;
   opacity: 0;
   cursor: pointer;
   transition: opacity 0.15s;
-  margin-left: 2px;
   line-height: 1;
   padding: 0 2px;
-  border-radius: 3px;
+  border-radius: 2px;
+  flex-shrink: 0;
 }
 .chord-chip:hover .remove-chord { opacity: 1; }
-.chord-chip .remove-chord:hover { background: rgba(0,0,0,0.3); }
+.chord-chip .remove-chord:hover { background: rgba(0,0,0,0.35); }
 
 /* Beat beat-slot dividers inside a bar */
 .beat-divider {
@@ -301,20 +431,46 @@ main {
   color: #fff;
 }
 
-/* Chord grid */
+/* Chord grid — rows organized by root note */
 .chord-grid {
   display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.chord-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.chord-row:last-child { border-bottom: none; }
+
+.chord-row-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  min-width: 2.4rem;
+  text-align: right;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.chord-row-pills {
+  display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 4px;
 }
 
 /* Palette chord pill */
 .palette-chord {
   display: inline-flex;
   align-items: center;
-  padding: 6px 14px;
-  border-radius: 8px;
-  font-size: 0.85rem;
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 0.75rem;
   font-weight: 600;
   cursor: grab;
   user-select: none;
@@ -324,7 +480,7 @@ main {
 }
 .palette-chord:hover {
   transform: translateY(-2px);
-  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.4);
 }
 .palette-chord:active {
   cursor: grabbing;
