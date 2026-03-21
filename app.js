@@ -72,16 +72,92 @@ const INTERVALS = {
   '5':     [0,7],
 };
 
-// Duration options (in beats) and their display labels
-const DURATIONS     = [0.5, 1, 2, 4];
-const DUR_LABELS    = { 0.5: '♪', 1: '♩', 2: '½', 4: '○' };
+// Duration options (in beats) and their display labels — 32nd note through whole note
+const DURATIONS     = [0.125, 0.25, 0.5, 1, 2, 4];
+const DUR_LABELS    = { 0.125: '32', 0.25: '16', 0.5: '♪', 1: '♩', 2: '½', 4: '○' };
 const INV_LABELS    = ['R', '1st', '2nd', '3rd', '4th'];
 
 function cycleDuration(d)  { return DURATIONS[(DURATIONS.indexOf(d) + 1) % DURATIONS.length]; }
 function durationLabel(d)  { return DUR_LABELS[d] ?? '♩'; }
 function invLabel(inv)     { return INV_LABELS[inv] ?? `${inv}`; }
 function chordIntervals(ch){ return INTERVALS[ch.type] ?? [0,4,7]; }
-function durClass(d)       { return d <= 0.5 ? 'dur-eighth' : d === 1 ? 'dur-quarter' : d === 2 ? 'dur-half' : 'dur-whole'; }
+function durClass(d) {
+  if (d <= 0.125) return 'dur-32nd';
+  if (d <= 0.25)  return 'dur-sixteenth';
+  if (d <= 0.5)   return 'dur-eighth';
+  if (d === 1)    return 'dur-quarter';
+  if (d === 2)    return 'dur-half';
+  return 'dur-whole';
+}
+
+// ── Grid / subdivision constants ──────────────────────────────────────────────
+
+const SLOTS_PER_BAR  = 32;   // 4 beats × 8 32nd-notes per beat
+const SLOTS_PER_BEAT = 8;    // 32nd-note slots per beat
+
+// Duration in beats → slot count (32nd-note resolution)
+const DUR_TO_SLOTS = { 0.125: 1, 0.25: 2, 0.5: 4, 1: 8, 2: 16, 4: 32 };
+
+// Safe duration → slot count lookup
+function slotCount(duration) {
+  return DUR_TO_SLOTS[duration] ?? SLOTS_PER_BEAT;
+}
+
+// Unique short ID generator
+function makeId(prefix) {
+  return prefix + '_' + Math.random().toString(36).slice(2, 8);
+}
+
+// Returns true if pitch `abs` can occupy slots [startSlot, startSlot+sc)
+// without conflicting with any same-pitch note already in the bar.
+// Different pitches at the same slot are fine (that's a chord).
+function canPlaceNote(barArr, abs, startSlot, sc, excludeId = null) {
+  if (startSlot + sc > SLOTS_PER_BAR) return false;
+  for (const n of barArr) {
+    if (n.id === excludeId) continue;
+    if (n.abs !== abs) continue;
+    const nEnd = n.startSlot + slotCount(n.duration);
+    if (startSlot < nEnd && startSlot + sc > n.startSlot) return false;
+  }
+  return true;
+}
+
+// Returns true if ALL notes of a chord can be placed at targetSlot
+function chordCanPlace(barArr, chord, targetSlot, sc) {
+  const root = NOTE_SEMITONES[chord.root];
+  for (const iv of chordIntervals(chord).slice(0, 5)) {
+    if (!canPlaceNote(barArr, root + iv, targetSlot, sc)) return false;
+  }
+  return true;
+}
+
+// Converts a chord to an array of individual note objects (one per chord tone)
+function chordToNotes(chord, startSlot, duration, groupId) {
+  const root = NOTE_SEMITONES[chord.root];
+  return chordIntervals(chord).slice(0, 5).map(iv => ({
+    id:        makeId('n'),
+    abs:       root + iv,
+    startSlot,
+    duration,
+    color:     chord.color,
+    groupId,
+  }));
+}
+
+// Convert a fractional bar X position (0–1) to a snapped slot index.
+// Snaps to 8th-note boundaries (every 4 slots). Clamped so chord fits in bar.
+function xFracToSlot(xFrac, payloadSlotCount) {
+  const SNAP = 4;  // snap to 8th-note grid
+  const raw     = xFrac * SLOTS_PER_BAR;
+  const snapped = Math.round(raw / SNAP) * SNAP;
+  return Math.max(0, Math.min(SLOTS_PER_BAR - payloadSlotCount, snapped));
+}
+
+// Returns the slot count of the note/chord currently being dragged
+function getPayloadSlotCount() {
+  const dur = state.dragPayload?.note?.duration ?? 1;
+  return slotCount(dur);
+}
 
 // ── Music theory helpers ──────────────────────────────────────────────────────
 
@@ -178,7 +254,8 @@ function playChordSound(freqs, startTime, duration) {
 const NUM_BARS      = 4;
 const BEATS_PER_BAR = 4;
 
-// Each bar entry: { chord, inversion: 0..n-1, duration: 0.5|1|2|4 }
+// Each bar is an array of individual note objects: { id, abs, startSlot, duration, color, groupId }
+// Multiple notes can share the same startSlot (that forms a chord). Notes are independently movable.
 const state = {
   tempo:         120,
   bars:          Array.from({ length: NUM_BARS }, () => []),
@@ -202,19 +279,15 @@ function buildEvents() {
   const beatSec = 60 / state.tempo;
   const events  = [];
   for (let i = 0; i < NUM_BARS; i++) {
-    let offset = 0;   // cumulative beats used in this bar
-    for (const p of state.bars[i]) {
-      if (offset >= BEATS_PER_BAR) break;
-      const dur = Math.min(p.duration, BEATS_PER_BAR - offset);
+    for (const note of state.bars[i]) {
       events.push({
-        startSec:    (i * BEATS_PER_BAR + offset) * beatSec,
-        durationSec: dur * beatSec * 0.93,
-        freqs:       chordFreqsInverted(p.chord, p.inversion),
+        startSec:    (i * BEATS_PER_BAR + note.startSlot / SLOTS_PER_BEAT) * beatSec,
+        durationSec: note.duration * beatSec * 0.93,
+        freqs:       [semitoneToFreq(note.abs)],
       });
-      offset += p.duration;
     }
   }
-  return events;
+  return events.sort((a, b) => a.startSec - b.startSec);
 }
 
 function scheduleAudio() {
@@ -287,6 +360,85 @@ function tickPlayhead() {
   animFrameId = requestAnimationFrame(tickPlayhead);
 }
 
+// ── Duration picker ───────────────────────────────────────────────────────────
+
+let durPickerEl   = null;
+let durPickerNote = null;  // note object currently being edited
+let durPickerBar  = -1;    // bar index for canPlaceNote checks
+
+function createDurPicker() {
+  durPickerEl = document.createElement('div');
+  durPickerEl.className = 'note-duration-picker';
+  durPickerEl.id = 'dur-picker';
+
+  for (const dur of DURATIONS) {
+    const btn = document.createElement('button');
+    btn.className = 'dur-btn';
+    btn.dataset.dur = dur;
+    btn.textContent = DUR_LABELS[dur];
+    btn.title = { 0.125: '32nd note', 0.25: '16th note', 0.5: '8th note',
+                  1: 'Quarter note', 2: 'Half note', 4: 'Whole note' }[dur];
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!durPickerNote) return;
+      const newDur = parseFloat(btn.dataset.dur);
+      const newSc  = slotCount(newDur);
+      if (canPlaceNote(state.bars[durPickerBar], durPickerNote.abs,
+                       durPickerNote.startSlot, newSc, durPickerNote.id)) {
+        durPickerNote.duration = newDur;
+        hideDurPicker();
+        renderStaff();
+      }
+    });
+    durPickerEl.appendChild(btn);
+  }
+
+  document.body.appendChild(durPickerEl);
+
+  // Dismiss on click outside
+  document.addEventListener('click', (e) => {
+    if (durPickerEl.style.display !== 'none' && !durPickerEl.contains(e.target)) {
+      hideDurPicker();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideDurPicker();
+  });
+}
+
+function showDurPicker(note, barIndex, dotEl) {
+  durPickerNote = note;
+  durPickerBar  = barIndex;
+
+  // Mark active duration
+  durPickerEl.querySelectorAll('.dur-btn').forEach(btn => {
+    const valid = canPlaceNote(state.bars[barIndex], note.abs, note.startSlot,
+                               slotCount(parseFloat(btn.dataset.dur)), note.id);
+    btn.classList.toggle('active', parseFloat(btn.dataset.dur) === note.duration);
+    btn.disabled = !valid;
+    btn.style.opacity = valid ? '1' : '0.35';
+  });
+
+  durPickerEl.style.display = 'flex';
+
+  // Position above the dot; flip below if near top of viewport
+  const rect = dotEl.getBoundingClientRect();
+  const ph   = durPickerEl.offsetHeight;
+  const pw   = durPickerEl.offsetWidth;
+  let top  = rect.top - ph - 8;
+  let left = rect.left + rect.width / 2 - pw / 2;
+  if (top < 6) top = rect.bottom + 8;
+  left = Math.max(6, Math.min(window.innerWidth - pw - 6, left));
+  durPickerEl.style.top  = `${top}px`;
+  durPickerEl.style.left = `${left}px`;
+}
+
+function hideDurPicker() {
+  if (durPickerEl) durPickerEl.style.display = 'none';
+  durPickerNote = null;
+  durPickerBar  = -1;
+}
+
 // ── Staff rendering ───────────────────────────────────────────────────────────
 
 function renderStaff() {
@@ -308,11 +460,19 @@ function renderStaff() {
     }
     bar.appendChild(staffLines);
 
-    // Beat dividers
-    for (let b = 1; b < BEATS_PER_BAR; b++) {
+    // Subdivision dividers — 3-tier: beat > 8th note > 16th note
+    for (let s = 1; s < SLOTS_PER_BAR; s++) {
       const div = document.createElement('div');
-      div.className = 'beat-divider';
-      div.style.left = `${(b / BEATS_PER_BAR) * 100}%`;
+      if (s % SLOTS_PER_BEAT === 0) {
+        div.className = 'beat-divider';
+      } else if (s % (SLOTS_PER_BEAT / 2) === 0) {
+        div.className = 'eighth-divider';
+      } else if (s % 2 === 0) {
+        div.className = 'sixteenth-divider';
+      } else {
+        continue;  // 32nd-note lines not rendered
+      }
+      div.style.left = `${(s / SLOTS_PER_BAR) * 100}%`;
       bar.appendChild(div);
     }
 
@@ -322,80 +482,91 @@ function renderStaff() {
     num.textContent = i + 1;
     bar.appendChild(num);
 
-    // Note dots layer — one group per placed chord
+    // Note dots layer — one dot per individual note in the bar
     const noteLayer = document.createElement('div');
     noteLayer.className = 'note-layer';
-    const placed = state.bars[i];
-    let offset = 0;
-    for (let c = 0; c < placed.length; c++) {
-      const p      = placed[c];
-      const dur    = Math.min(p.duration, BEATS_PER_BAR - offset);
-      const xFrac  = (offset + dur / 2) / BEATS_PER_BAR;   // horizontal center of slot
-      const notes  = getDisplayNotes(p.chord, p.inversion);
-      const dc     = durClass(p.duration);
 
-      // Colored slot background showing time extent of this chord
-      const slot = document.createElement('div');
-      slot.className = `chord-slot ${p.chord.color}`;
-      slot.style.left  = `${(offset / BEATS_PER_BAR) * 100}%`;
-      slot.style.width = `${(dur  / BEATS_PER_BAR) * 100}%`;
-      noteLayer.appendChild(slot);
+    for (const note of state.bars[i]) {
+      const sc       = slotCount(note.duration);
+      const leftFrac = note.startSlot / SLOTS_PER_BAR;
+      const dotLeft  = leftFrac * 100;
+      const step     = semitoneToStaffStep(note.abs);
+      const y        = staffStepToY(step);
+      const name     = NOTE_NAMES[((note.abs % 12) + 12) % 12];
+      const dc       = durClass(note.duration);
 
-      for (const note of notes) {
-        // Only draw notes in a reasonable staff range
-        if (note.step < -1 || note.step > 14) continue;
+      // Colored background showing this note's time extent
+      const slotBg = document.createElement('div');
+      slotBg.className = `chord-slot ${note.color}`;
+      slotBg.style.left  = `${leftFrac * 100}%`;
+      slotBg.style.width = `${(sc / SLOTS_PER_BAR) * 100}%`;
+      noteLayer.appendChild(slotBg);
 
-        // Ledger lines for notes outside the 5-line staff
-        if (note.step < 2) {
-          for (let ls = note.step % 2 === 0 ? note.step : note.step - 1; ls < 2; ls += 2) {
-            const ledger = document.createElement('div');
-            ledger.className = 'note-ledger';
-            ledger.style.top  = `${staffStepToY(ls)}px`;
-            ledger.style.left = `${xFrac * 100}%`;
-            noteLayer.appendChild(ledger);
-          }
+      // Skip notes outside drawable staff range
+      if (step < -1 || step > 14) continue;
+
+      // Ledger lines for notes outside the 5-line staff
+      if (step < 2) {
+        for (let ls = step % 2 === 0 ? step : step - 1; ls < 2; ls += 2) {
+          const ledger = document.createElement('div');
+          ledger.className = 'note-ledger';
+          ledger.style.top  = `${staffStepToY(ls)}px`;
+          ledger.style.left = `${dotLeft}%`;
+          noteLayer.appendChild(ledger);
         }
-        if (note.step > 10) {
-          for (let ls = note.step % 2 === 0 ? note.step : note.step + 1; ls > 10; ls -= 2) {
-            const ledger = document.createElement('div');
-            ledger.className = 'note-ledger';
-            ledger.style.top  = `${staffStepToY(ls)}px`;
-            ledger.style.left = `${xFrac * 100}%`;
-            noteLayer.appendChild(ledger);
-          }
+      }
+      if (step > 10) {
+        for (let ls = step % 2 === 0 ? step : step + 1; ls > 10; ls -= 2) {
+          const ledger = document.createElement('div');
+          ledger.className = 'note-ledger';
+          ledger.style.top  = `${staffStepToY(ls)}px`;
+          ledger.style.left = `${dotLeft}%`;
+          noteLayer.appendChild(ledger);
         }
-
-        // Note dot — transform-centered so size doesn't affect position
-        const dot = document.createElement('div');
-        dot.className = `note-dot ${p.chord.color} ${dc}`;
-        dot.style.top  = `${note.y}px`;
-        dot.style.left = `${xFrac * 100}%`;
-        dot.title      = note.name;
-
-        if (note.name.includes('#')) {
-          const acc = document.createElement('span');
-          acc.className = 'note-accidental';
-          acc.textContent = '♯';
-          dot.appendChild(acc);
-        }
-
-        noteLayer.appendChild(dot);
       }
 
-      offset += p.duration;
+      // Note dot — draggable, right-click removes, double-click cycles duration
+      const dot = document.createElement('div');
+      dot.className = `note-dot ${note.color} ${dc}`;
+      dot.style.top  = `${y}px`;
+      dot.style.left = `${dotLeft}%`;
+      dot.title      = name;
+      dot.draggable  = true;
+
+      if (name.includes('#')) {
+        const acc = document.createElement('span');
+        acc.className = 'note-accidental';
+        acc.textContent = '♯';
+        dot.appendChild(acc);
+      }
+
+      dot.addEventListener('dragstart', (e) => {
+        state.dragPayload = { note, sourceBarIndex: i };
+        e.dataTransfer.effectAllowed = 'move';
+        e.stopPropagation();
+      });
+
+      dot.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        state.bars[i] = state.bars[i].filter(n => n.id !== note.id);
+        renderStaff();
+      });
+
+      dot.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showDurPicker(note, i, dot);
+      });
+
+      noteLayer.appendChild(dot);
     }
     bar.appendChild(noteLayer);
 
-    // Chip row (bottom strip)
-    const chipRow = document.createElement('div');
-    chipRow.className = 'bar-chip-row';
-    offset = 0;
-    for (let c = 0; c < placed.length; c++) {
-      if (offset >= BEATS_PER_BAR) break;
-      chipRow.appendChild(makeBarChip(placed[c], i, c));
-      offset += placed[c].duration;
-    }
-    bar.appendChild(chipRow);
+    // Slot ghost — shown during dragover to preview placement position
+    const ghost = document.createElement('div');
+    ghost.className = 'slot-ghost';
+    bar._ghostEl = ghost;
+    bar.appendChild(ghost);
 
     // Drop zone for drag targets (transparent overlay)
     const dropZone = document.createElement('div');
@@ -405,62 +576,6 @@ function renderStaff() {
     attachBarDropListeners(bar, i);
     staffEl.appendChild(bar);
   }
-}
-
-function makeBarChip(placed, barIndex, chordIndex) {
-  const chip = document.createElement('div');
-  chip.className = `chord-chip ${placed.chord.color}`;
-  chip.draggable = true;
-
-  // Chord name
-  const name = document.createElement('span');
-  name.className = 'chip-name';
-  name.textContent = placed.chord.name;
-  chip.appendChild(name);
-
-  // Duration cycle button
-  const durBtn = document.createElement('button');
-  durBtn.className = 'chip-ctrl';
-  durBtn.textContent = durationLabel(placed.duration);
-  durBtn.title = 'Duration (click to cycle)';
-  durBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    placed.duration = cycleDuration(placed.duration);
-    renderStaff();
-  });
-  chip.appendChild(durBtn);
-
-  // Inversion cycle button
-  const maxInv = chordIntervals(placed.chord).length;
-  const invBtn = document.createElement('button');
-  invBtn.className = 'chip-ctrl';
-  invBtn.textContent = invLabel(placed.inversion);
-  invBtn.title = 'Inversion (click to cycle)';
-  invBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    placed.inversion = (placed.inversion + 1) % maxInv;
-    renderStaff();
-  });
-  chip.appendChild(invBtn);
-
-  // Remove button
-  const rm = document.createElement('span');
-  rm.className = 'remove-chord';
-  rm.textContent = '✕';
-  rm.title = 'Remove';
-  rm.addEventListener('click', (e) => {
-    e.stopPropagation();
-    state.bars[barIndex].splice(chordIndex, 1);
-    renderStaff();
-  });
-  chip.appendChild(rm);
-
-  chip.addEventListener('dragstart', (e) => {
-    state.dragPayload = { placed, sourceBarIndex: barIndex, sourceChordIndex: chordIndex };
-    e.dataTransfer.effectAllowed = 'move';
-  });
-
-  return chip;
 }
 
 // ── Chord palette ─────────────────────────────────────────────────────────────
@@ -515,30 +630,77 @@ function renderChordPalette() {
 // ── Bar drag & drop ───────────────────────────────────────────────────────────
 
 function attachBarDropListeners(barEl, barIndex) {
+  const ghostEl = barEl._ghostEl;
+
+  function computeTargetSlot(e) {
+    const rect  = barEl.getBoundingClientRect();
+    const xFrac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    return xFracToSlot(xFrac, getPayloadSlotCount());
+  }
+
   barEl.addEventListener('dragover', (e) => {
     e.preventDefault();
-    e.dataTransfer.dropEffect = state.dragPayload?.sourceBarIndex !== undefined ? 'move' : 'copy';
+    if (!state.dragPayload) return;
+
+    const sc         = getPayloadSlotCount();
+    const targetSlot = computeTargetSlot(e);
+    const isNoteMove = state.dragPayload.note !== undefined;
+    let valid;
+
+    if (isNoteMove) {
+      const { note, sourceBarIndex } = state.dragPayload;
+      const excludeId = sourceBarIndex === barIndex ? note.id : null;
+      valid = canPlaceNote(state.bars[barIndex], note.abs, targetSlot, sc, excludeId);
+    } else {
+      valid = chordCanPlace(state.bars[barIndex], state.dragPayload.chord, targetSlot, sc);
+    }
+
+    ghostEl.style.left  = `${(targetSlot / SLOTS_PER_BAR) * 100}%`;
+    ghostEl.style.width = `${(sc / SLOTS_PER_BAR) * 100}%`;
+    ghostEl.className   = `slot-ghost ${valid ? 'valid' : 'invalid'}`;
+
+    e.dataTransfer.dropEffect = isNoteMove ? 'move' : 'copy';
     barEl.classList.add('drag-over');
   });
 
   barEl.addEventListener('dragleave', (e) => {
-    if (!barEl.contains(e.relatedTarget)) barEl.classList.remove('drag-over');
+    if (!barEl.contains(e.relatedTarget)) {
+      barEl.classList.remove('drag-over');
+      ghostEl.className = 'slot-ghost';
+    }
   });
 
   barEl.addEventListener('drop', (e) => {
     e.preventDefault();
     barEl.classList.remove('drag-over');
+    ghostEl.className = 'slot-ghost';
     if (!state.dragPayload) return;
 
-    const { chord, placed, sourceBarIndex, sourceChordIndex } = state.dragPayload;
+    const sc         = getPayloadSlotCount();
+    const targetSlot = computeTargetSlot(e);
 
-    // Moving an existing chip
-    if (sourceBarIndex !== undefined) {
-      state.bars[sourceBarIndex].splice(sourceChordIndex, 1);
-      state.bars[barIndex].push(placed);
+    if (state.dragPayload.note) {
+      // Moving an individual note
+      const { note, sourceBarIndex } = state.dragPayload;
+      const excludeId = sourceBarIndex === barIndex ? note.id : null;
+      if (!canPlaceNote(state.bars[barIndex], note.abs, targetSlot, sc, excludeId)) {
+        state.dragPayload = null;
+        return;
+      }
+      // Remove from source bar
+      state.bars[sourceBarIndex] = state.bars[sourceBarIndex].filter(n => n.id !== note.id);
+      // Add to target bar at new slot
+      state.bars[barIndex].push({ ...note, startSlot: targetSlot });
     } else {
-      // New chord from palette — default duration=1, inversion=0
-      state.bars[barIndex].push({ chord, inversion: 0, duration: 1 });
+      // New chord from palette — create individual note objects
+      const { chord } = state.dragPayload;
+      if (!chordCanPlace(state.bars[barIndex], chord, targetSlot, sc)) {
+        state.dragPayload = null;
+        return;
+      }
+      const groupId = makeId('g');
+      const notes   = chordToNotes(chord, targetSlot, 1, groupId);
+      state.bars[barIndex].push(...notes);
     }
 
     state.dragPayload = null;
@@ -601,5 +763,6 @@ filterBtns.forEach(btn => {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 
+createDurPicker();
 renderStaff();
 renderChordPalette();

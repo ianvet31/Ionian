@@ -241,7 +241,16 @@ main {
   background: transparent;
   box-sizing: border-box;
   transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: grab;
+  transition: transform 0.1s, box-shadow 0.1s;
 }
+.note-dot:hover {
+  transform: translate(-50%, -50%) scale(1.4);
+  box-shadow: 0 0 6px var(--dot-c, rgba(255,255,255,0.75));
+  z-index: 10;
+}
+.note-dot:active { cursor: grabbing; }
 
 /* Color per chord type sets --dot-c */
 .note-dot.color-major      { --dot-c: #90c4ff; }
@@ -252,12 +261,16 @@ main {
 .note-dot.color-suspended  { --dot-c: #a8ff60; }
 .note-dot.color-power      { --dot-c: #ff7050; }
 
-/* Quarter + eighth: filled notehead */
+/* Quarter, eighth, 16th, 32nd: filled notehead */
 .note-dot.dur-quarter,
-.note-dot.dur-eighth { background: var(--dot-c, rgba(255,255,255,0.75)); }
+.note-dot.dur-eighth,
+.note-dot.dur-sixteenth,
+.note-dot.dur-32nd { background: var(--dot-c, rgba(255,255,255,0.75)); }
 
-/* Eighth: slightly smaller */
-.note-dot.dur-eighth { width: 7px; height: 7px; }
+/* Smaller dots for shorter durations */
+.note-dot.dur-eighth    { width: 7px; height: 7px; }
+.note-dot.dur-sixteenth { width: 6px; height: 6px; }
+.note-dot.dur-32nd      { width: 5px; height: 5px; }
 
 /* Whole: slightly wider oval (real notation is horizontal oval) */
 .note-dot.dur-whole { width: 14px; height: 10px; }
@@ -296,17 +309,14 @@ main {
   opacity: 0.9;
 }
 
-/* Bottom chip row */
+/* Bottom chip row — chips are absolutely positioned within this container */
 .bar-chip-row {
   position: absolute;
   bottom: 3px;
-  left: 4px;
-  right: 4px;
-  display: flex;
-  gap: 3px;
+  left: 0;
+  right: 0;
+  height: 20px;
   z-index: 5;
-  flex-wrap: nowrap;
-  overflow: hidden;
 }
 
 .bar.drag-over {
@@ -318,20 +328,21 @@ main {
   background: rgba(124, 111, 255, 0.07);
 }
 
-/* Chord chip placed in a bar */
+/* Chord chip placed in a bar — absolutely positioned by slot grid */
 .chord-chip {
+  position: absolute;
+  box-sizing: border-box;
+  height: 18px;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px 5px;
+  padding: 1px 4px;
   border-radius: 4px;
   font-size: 0.68rem;
   font-weight: 600;
   cursor: grab;
   user-select: none;
   white-space: nowrap;
-  flex-shrink: 1;
-  min-width: 0;
   overflow: hidden;
 }
 .chord-chip:active { cursor: grabbing; }
@@ -374,15 +385,45 @@ main {
 .chord-chip:hover .remove-chord { opacity: 1; }
 .chord-chip .remove-chord:hover { background: rgba(0,0,0,0.35); }
 
-/* Beat beat-slot dividers inside a bar */
+/* Beat dividers — 3-tier hierarchy: beat > 8th note > 16th note */
 .beat-divider {
   position: absolute;
   top: 16px;
   bottom: 4px;
   width: 1px;
   background: var(--border);
-  opacity: 0.5;
+  opacity: 0.65;
 }
+
+.eighth-divider {
+  position: absolute;
+  top: 16px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--border);
+  opacity: 0.3;
+}
+
+.sixteenth-divider {
+  position: absolute;
+  top: 16px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--border);
+  opacity: 0.15;
+}
+
+/* Slot ghost — drag preview overlay showing target position */
+.slot-ghost {
+  position: absolute;
+  top: 16px;
+  bottom: 4px;
+  pointer-events: none;
+  border-radius: 3px;
+  z-index: 4;
+}
+.slot-ghost.valid   { background: rgba(124, 111, 255, 0.22); border: 1px solid var(--accent); }
+.slot-ghost.invalid { background: rgba(255,  80,  80, 0.18); border: 1px solid #ff5050; }
 
 /* ── Chord Palette ───────────────────────────────── */
 .chord-palette {
@@ -487,6 +528,45 @@ main {
   opacity: 0.7;
   transform: scale(0.96);
 }
+
+/* ── Duration picker popup ───────────────────────── */
+.note-duration-picker {
+  position: fixed;
+  display: none;
+  flex-direction: row;
+  gap: 3px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px;
+  z-index: 1000;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+}
+
+.dur-btn {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 5px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 0.1s, color 0.1s, border-color 0.1s;
+  line-height: 1;
+  min-width: 28px;
+  text-align: center;
+}
+.dur-btn:hover:not(:disabled) {
+  background: var(--border);
+  color: var(--text);
+}
+.dur-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.dur-btn:disabled { cursor: not-allowed; }
 
 /* ── Drag ghost ──────────────────────────────────── */
 .drag-ghost {
